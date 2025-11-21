@@ -433,6 +433,28 @@ class DatabaseHelper {
     final result = await db.query('cidades', where: 'nome LIKE ?', whereArgs: ['%$query%'], limit: 10);
     return result.map((json) => Cidade.fromMap(json)).toList();
   }
+
+  // === ADMIN: GERENCIAR USUÁRIOS ===
+  
+  // Buscar todos os usuários
+  Future<List<User>> getAllUsers() async {
+    final db = await instance.database;
+    final result = await db.query('users', orderBy: 'id ASC');
+    return result.map((json) => User.fromMap(json)).toList();
+  }
+
+  // Deletar usuário
+  Future<void> deleteUser(int userId) async {
+    final db = await instance.database;
+    await db.delete('users', where: 'id = ?', whereArgs: [userId]);
+  }
+
+  // Tornar usuário admin ou remover admin
+  Future<void> toggleUserAdmin(int userId, int currentStatus) async {
+    final db = await instance.database;
+    int newStatus = currentStatus == 1 ? 0 : 1;
+    await db.update('users', {'isAdmin': newStatus}, where: 'id = ?', whereArgs: [userId]);
+  }
 }
 
 // ==========================================
@@ -445,6 +467,7 @@ class AppViewModel extends ChangeNotifier {
   List<Voo> _voosVolta = [];
   List<Reserva> _minhasReservas = [];
   List<Reserva> _todasReservasAdmin = [];
+  List<User> _todosUsuariosAdmin = [];
   bool _isLoading = false;
   String? _dataSelecionadaIda;
   String? _dataSelecionadaVolta;
@@ -454,6 +477,7 @@ class AppViewModel extends ChangeNotifier {
   List<Voo> get voosVolta => _voosVolta;
   List<Reserva> get minhasReservas => _minhasReservas;
   List<Reserva> get todasReservasAdmin => _todasReservasAdmin;
+  List<User> get todosUsuariosAdmin => _todosUsuariosAdmin;
   bool get isLoading => _isLoading;
   String? get dataSelecionadaIda => _dataSelecionadaIda;
   String? get dataSelecionadaVolta => _dataSelecionadaVolta;
@@ -571,7 +595,20 @@ class AppViewModel extends ChangeNotifier {
 
   Future<void> carregarDadosAdmin() async {
     _todasReservasAdmin = await DatabaseHelper.instance.getAllReservas();
+    _todosUsuariosAdmin = await DatabaseHelper.instance.getAllUsers();
     notifyListeners();
+  }
+
+  // === ADMIN: GERENCIAR USUÁRIOS ===
+  
+  Future<void> removerUsuario(int userId) async {
+    await DatabaseHelper.instance.deleteUser(userId);
+    await carregarDadosAdmin();
+  }
+
+  Future<void> toggleAdminUsuario(int userId, int currentStatus) async {
+    await DatabaseHelper.instance.toggleUserAdmin(userId, currentStatus);
+    await carregarDadosAdmin();
   }
 }
 
@@ -618,8 +655,8 @@ class LoginScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final emailCtrl = TextEditingController(text: 'admin@admin.com');
-    final passCtrl = TextEditingController(text: 'admin');
+    final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
     final vm = Provider.of<AppViewModel>(context);
 
     return Scaffold(
@@ -644,7 +681,7 @@ class LoginScreen extends StatelessWidget {
                   children: [
                     Icon(Icons.flight_takeoff, size: 80, color: Colors.blue.shade700),
                     const SizedBox(height: 15),
-                    const Text("123 Viagens Pro", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+                    const Text("Travel Planner", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
                     const Text("Sua viagem dos sonhos começa aqui", style: TextStyle(color: Colors.grey)),
                     const SizedBox(height: 30),
                     TextField(
@@ -1171,8 +1208,27 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
 }
 
 // --- PAINEL ADMIN ---
-class AdminDashboardScreen extends StatelessWidget {
+class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
+
+  @override
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+}
+
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1181,6 +1237,7 @@ class AdminDashboardScreen extends StatelessWidget {
 
     double totalVendas = vm.todasReservasAdmin.fold(0.0, (sum, item) => sum + item.precoTotal);
     int totalReservas = vm.todasReservasAdmin.length;
+    int totalUsuarios = vm.todosUsuariosAdmin.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -1196,53 +1253,205 @@ class AdminDashboardScreen extends StatelessWidget {
             },
           )
         ],
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: Colors.white,
+          indicatorColor: Colors.orange,
+          tabs: const [
+            Tab(icon: Icon(Icons.receipt_long), text: "Reservas"),
+            Tab(icon: Icon(Icons.people), text: "Usuários"),
+          ],
+        ),
       ),
-      body: Column(
+      body: TabBarView(
+        controller: _tabController,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
-              children: [
-                Expanded(child: _metricCard("Reservas", "$totalReservas", Colors.orange, Icons.airplane_ticket)),
-                const SizedBox(width: 12),
-                Expanded(child: _metricCard("Receita", "R\$ ${totalVendas.toStringAsFixed(0)}", Colors.green, Icons.attach_money)),
-              ],
-            ),
+          // TAB 1: RESERVAS
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Row(
+                  children: [
+                    Expanded(child: _metricCard("Reservas", "$totalReservas", Colors.orange, Icons.airplane_ticket)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _metricCard("Receita", "R\$ ${totalVendas.toStringAsFixed(0)}", Colors.green, Icons.attach_money)),
+                  ],
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text("📊 Últimas Reservas", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+              ),
+              Expanded(
+                child: vm.todasReservasAdmin.isEmpty
+                    ? const Center(child: Text("Nenhuma reserva realizada ainda."))
+                    : ListView.builder(
+                        itemCount: vm.todasReservasAdmin.length,
+                        itemBuilder: (context, index) {
+                          final res = vm.todasReservasAdmin[index];
+                          return Card(
+                            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            elevation: 2,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: Colors.blue.shade700,
+                                child: Text(res.userName != null ? res.userName![0].toUpperCase() : "?", style: const TextStyle(color: Colors.white)),
+                              ),
+                              title: Text("${res.userName} → ${res.destinoNome}"),
+                              subtitle: Text("${res.origemNome} | ${res.dataIda} ${res.horarioIda} (${res.companhiaIda})"),
+                              trailing: Text(
+                                "R\$ ${res.precoTotal.toStringAsFixed(0)}",
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green.shade700),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              )
+            ],
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text("📊 Últimas Reservas", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            ),
+
+          // TAB 2: USUÁRIOS
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: _metricCard("Total de Usuários", "$totalUsuarios", Colors.blue, Icons.people),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text("👥 Gerenciar Usuários", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+              ),
+              Expanded(
+                child: vm.todosUsuariosAdmin.isEmpty
+                    ? const Center(child: Text("Nenhum usuário cadastrado."))
+                    : ListView.builder(
+                        itemCount: vm.todosUsuariosAdmin.length,
+                        itemBuilder: (context, index) {
+                          final user = vm.todosUsuariosAdmin[index];
+                          bool isAdmin = user.isAdmin == 1;
+                          
+                          return Card(
+                            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            elevation: 2,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: isAdmin ? Colors.red.shade700 : Colors.blue.shade700,
+                                child: Icon(
+                                  isAdmin ? Icons.admin_panel_settings : Icons.person,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              title: Text(user.nome, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text(
+                                "${user.email}\n${isAdmin ? '👑 Administrador' : '👤 Usuário Comum'}",
+                                style: TextStyle(color: isAdmin ? Colors.red.shade700 : Colors.grey.shade600),
+                              ),
+                              isThreeLine: true,
+                              trailing: PopupMenuButton(
+                                icon: const Icon(Icons.more_vert),
+                                itemBuilder: (context) => [
+                                  PopupMenuItem(
+                                    child: Row(
+                                      children: [
+                                        Icon(isAdmin ? Icons.person : Icons.admin_panel_settings, size: 20),
+                                        const SizedBox(width: 8),
+                                        Text(isAdmin ? "Remover Admin" : "Tornar Admin"),
+                                      ],
+                                    ),
+                                    onTap: () {
+                                      Future.delayed(Duration.zero, () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: Text(isAdmin ? "Remover Admin?" : "Tornar Admin?"),
+                                            content: Text(
+                                              isAdmin 
+                                                ? "Deseja remover privilégios de administrador de ${user.nome}?"
+                                                : "Deseja tornar ${user.nome} um administrador?"
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () => Navigator.pop(ctx),
+                                                child: const Text("CANCELAR"),
+                                              ),
+                                              ElevatedButton(
+                                                onPressed: () {
+                                                  vm.toggleAdminUsuario(user.id!, user.isAdmin);
+                                                  Navigator.pop(ctx);
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(isAdmin ? "Admin removido!" : "Admin adicionado!"),
+                                                      backgroundColor: Colors.green,
+                                                    ),
+                                                  );
+                                                },
+                                                child: const Text("CONFIRMAR"),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      });
+                                    },
+                                  ),
+                                  PopupMenuItem(
+                                    child: const Row(
+                                      children: [
+                                        Icon(Icons.delete, color: Colors.red, size: 20),
+                                        SizedBox(width: 8),
+                                        Text("Deletar Usuário", style: TextStyle(color: Colors.red)),
+                                      ],
+                                    ),
+                                    onTap: () {
+                                      Future.delayed(Duration.zero, () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text("Deletar Usuário?"),
+                                            content: Text("Deseja realmente deletar ${user.nome}? Esta ação não pode ser desfeita!"),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () => Navigator.pop(ctx),
+                                                child: const Text("CANCELAR"),
+                                              ),
+                                              ElevatedButton(
+                                                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                                                onPressed: () {
+                                                  vm.removerUsuario(user.id!);
+                                                  Navigator.pop(ctx);
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text("Usuário deletado!"),
+                                                      backgroundColor: Colors.red,
+                                                    ),
+                                                  );
+                                                },
+                                                child: const Text("DELETAR"),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
-          Expanded(
-            child: vm.todasReservasAdmin.isEmpty
-                ? const Center(child: Text("Nenhuma reserva realizada ainda."))
-                : ListView.builder(
-                    itemCount: vm.todasReservasAdmin.length,
-                    itemBuilder: (context, index) {
-                      final res = vm.todasReservasAdmin[index];
-                      return Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        elevation: 2,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: Colors.blue.shade700,
-                            child: Text(res.userName != null ? res.userName![0].toUpperCase() : "?", style: const TextStyle(color: Colors.white)),
-                          ),
-                          title: Text("${res.userName} → ${res.destinoNome}"),
-                          subtitle: Text("${res.origemNome} | ${res.dataIda} ${res.horarioIda} (${res.companhiaIda})"),
-                          trailing: Text(
-                            "R\$ ${res.precoTotal.toStringAsFixed(0)}",
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green.shade700),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          )
         ],
       ),
     );
