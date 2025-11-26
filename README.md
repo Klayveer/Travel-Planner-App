@@ -1,4 +1,4 @@
-# ✈️ Travel Pro - Aplicativo de Reservas de Voos
+# ✈️ Travel Planner - Aplicativo de Reservas de Voos
 
 > **Sistema inteligente de busca e reserva de passagens aéreas com voos gerados dinamicamente**
 
@@ -149,8 +149,9 @@ CREATE TABLE reservas (
 ### 📋 Instalação
 
 ```bash
-# 1. Navegue até a pasta do projeto
-cd c:\Users\silva\Downloads\AV3\POO
+# 1. Clone o repositório
+git clone https://github.com/Klayveer/Travel-Planner-App
+cd Travel-Planner-App
 
 # 2. Instale as dependências
 flutter pub get
